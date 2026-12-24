@@ -147,24 +147,14 @@ gui = :default
 function __init__()
     ccall(:jl_generating_output, Cint, ()) == 1 && return nothing
     isjulia_display[] = isdisplayok()
-    PythonCall.pycopy!(matplotlib, pyimport("matplotlib"))
-    global version = try
-        vparse(pyconvert(String, matplotlib.__version__))
-    catch
-        v"0.0.0" # fallback
-    end
+    init_matplotlib()
 
     backend_gui = find_backend(matplotlib)
     # workaround JuliaLang/julia#8925
     global backend = backend_gui[1]
     global gui = backend_gui[2]
 
-    PythonCall.pycopy!(pyplot, pyimport("matplotlib.pyplot")) # raw Python module
-    PythonCall.pycopy!(Gcf, pyimport("matplotlib._pylab_helpers").Gcf)
-    PythonCall.pycopy!(orig_gcf, pyplot.gcf)
-    PythonCall.pycopy!(orig_figure, pyplot.figure)
-    pyplot.gcf = gcf
-    pyplot.figure = figure
+    init_pyplot()
 
     if isdefined(Main, :IJulia) && Main.IJulia.inited
         Main.IJulia.push_preexecute_hook(force_new_fig)
@@ -181,6 +171,40 @@ function __init__()
 
     # Ensure that the event loop is stopped when the Julia process exits
     atexit(pygui_stop_all)
+end
+
+function init_matplotlib()
+    PythonCall.pycopy!(matplotlib, pyimport("matplotlib"))
+    global version = try
+        vparse(pyconvert(String, matplotlib.__version__))
+    catch
+        v"0.0.0" # fallback
+    end
+end
+
+function init_pyplot()
+    PythonCall.pycopy!(pyplot, pyimport("matplotlib.pyplot")) # raw Python module
+    PythonCall.pycopy!(Gcf, pyimport("matplotlib._pylab_helpers").Gcf)
+    PythonCall.pycopy!(orig_gcf, pyplot.gcf)
+    PythonCall.pycopy!(orig_figure, pyplot.figure)
+    pyplot.gcf = gcf
+    pyplot.figure = figure
+end
+
+"""
+    PythonPlot.init_precompile()
+
+Initialize PythonPlot while precompiling a package that depends on it, so that
+its precompile workload can plot. It uses the non-interactive Agg backend and
+does nothing outside of precompilation.
+"""
+function init_precompile()
+    ccall(:jl_generating_output, Cint, ()) == 1 || return nothing
+    PythonCall.pyisnull(pyplot) || return nothing
+    init_matplotlib()
+    matplotlib.use("Agg") # no GUI event loop while precompiling
+    init_pyplot()
+    init_colormaps()
 end
 
 function pygui(b::Bool)

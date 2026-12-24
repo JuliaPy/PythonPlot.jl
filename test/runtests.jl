@@ -43,3 +43,35 @@ rgba = PyArray(pycall(PythonPlot.ScalarMappable; cmap=c, norm=PythonPlot.Normali
     f = figure()
     @test close(f) === nothing
 end
+
+@testset "precompile workload: issue 62" begin
+    mktempdir() do dir
+        mkpath(joinpath(dir, "PrecompileDemo", "src"))
+        write(joinpath(dir, "PrecompileDemo", "Project.toml"), """
+            name = "PrecompileDemo"
+            uuid = "9a0d8b0e-4a5e-4a53-9d0c-2f6f1c1f6a62"
+
+            [deps]
+            PythonPlot = "274fc56d-3b97-40fa-a1cd-1b4a50311bf9"
+            """)
+        write(joinpath(dir, "PrecompileDemo", "src", "PrecompileDemo.jl"), """
+            module PrecompileDemo
+            using PythonPlot
+            if ccall(:jl_generating_output, Cint, ()) == 1
+                PythonPlot.init_precompile()
+                plot(1:3)
+                gcf()
+                savefig(joinpath(mktempdir(), "plot.png"))
+                plotclose()
+            end
+            end
+            """)
+        pathsep = Sys.iswindows() ? ";" : ":"
+        cmd = addenv(
+            `$(Base.julia_cmd()) --startup-file=no -e "using PrecompileDemo, PythonPlot; plot(1:3); PythonPlot.init_precompile(); gcf()"`,
+            "JULIA_LOAD_PATH" => join([Base.load_path(); dir], pathsep),
+            "JULIA_DEPOT_PATH" => join([joinpath(dir, "depot"); DEPOT_PATH], pathsep),
+        )
+        @test success(pipeline(cmd; stdout, stderr))
+    end
+end

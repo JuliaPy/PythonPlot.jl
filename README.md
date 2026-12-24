@@ -261,6 +261,25 @@ You can mutate the `rcParams` dictionary that Matplotlib uses for global paramet
 PythonPlot.matplotlib.rcParams["font.size"] = 15
 ```
 
+## Precompile workloads
+
+Python is not initialized by PythonPlot while another package is being precompiled.
+A package that depends on PythonPlot and wants to plot in its precompile workload,
+e.g. with [PrecompileTools](https://github.com/JuliaLang/PrecompileTools.jl),
+has to call `PythonPlot.init_precompile()` first:
+```julia
+@setup_workload begin
+    PythonPlot.init_precompile()
+    @compile_workload begin
+        plot(1:3)
+        savefig(joinpath(mktempdir(), "plot.png"))
+        plotclose()
+    end
+end
+```
+This uses the non-interactive Agg backend. Don't store Python objects, such as
+figures, in your package's globals: they are not valid after precompilation.
+
 ## Author
 
 This module was written by [Steven G. Johnson](http://math.mit.edu/~stevenj/).
